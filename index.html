@@ -2396,7 +2396,15 @@
                             <div class="min-w-0 flex-1">
                                 <p class="font-semibold text-sm">${p.riderName}</p>
                                 <p class="text-xs text-gray-600 truncate">${p.detail||'—'}</p>
-                                ${p.customerId?`<p class="text-xs text-indigo-500 font-mono">ID: ${p.customerId}</p>`:''}
+                                <div class="flex items-center gap-1 mt-0.5" id="id-display-${p.reportId}-${p.idx}">
+                                    ${p.customerId?`<p class="text-xs text-indigo-500 font-mono">ID: ${p.customerId}</p>`:'<p class="text-xs text-gray-400 italic">No ID</p>'}
+                                    <button onclick="app.showEditPaymentId('${p.reportId}',${p.idx},'${p.customerId||''}')" class="text-xs text-orange-500 hover:text-orange-700 ml-1" title="ID Edit karo">✏️</button>
+                                </div>
+                                <div id="id-edit-${p.reportId}-${p.idx}" class="hidden flex items-center gap-1 mt-1">
+                                    <input type="text" id="id-input-${p.reportId}-${p.idx}" placeholder="Customer ID" value="${p.customerId||''}" class="text-xs border border-indigo-300 rounded px-2 py-1 w-24 outline-none font-mono uppercase">
+                                    <button onclick="app.savePaymentCustomerId('${p.reportId}',${p.idx})" class="text-xs bg-indigo-600 text-white px-2 py-1 rounded font-bold">✓</button>
+                                    <button onclick="app.cancelEditPaymentId('${p.reportId}',${p.idx})" class="text-xs text-gray-400 px-1">✕</button>
+                                </div>
                                 <p class="text-xs text-gray-400">${new Date(p.date).toLocaleDateString('en-PK',{day:'numeric',month:'short',year:'numeric'})}</p>
                                 <p class="text-sm font-bold text-orange-700 mt-1">Rs ${(p.amount||0).toLocaleString()}</p>
                             </div>
@@ -2505,6 +2513,57 @@
                 (p.customerId||'').toLowerCase().includes(q) || (p.riderName||'').toLowerCase().includes(q)
             );
             container.innerHTML = this._renderPaymentsList(filteredPending, filteredReceived);
+        },
+
+        // ── Edit Customer ID directly from Online Payments ──
+        showEditPaymentId(reportId, idx, currentId) {
+            document.getElementById(`id-display-${reportId}-${idx}`)?.classList.add('hidden');
+            const editDiv = document.getElementById(`id-edit-${reportId}-${idx}`);
+            if (editDiv) { editDiv.classList.remove('hidden'); document.getElementById(`id-input-${reportId}-${idx}`)?.focus(); }
+        },
+
+        cancelEditPaymentId(reportId, idx) {
+            document.getElementById(`id-edit-${reportId}-${idx}`)?.classList.add('hidden');
+            document.getElementById(`id-display-${reportId}-${idx}`)?.classList.remove('hidden');
+        },
+
+        async savePaymentCustomerId(reportId, idx) {
+            const inputEl = document.getElementById(`id-input-${reportId}-${idx}`);
+            const newId = (inputEl?.value || '').trim().toUpperCase();
+            if (!newId) { alert('ID likhein pehle'); return; }
+
+            // Find customer by ID
+            const customer = this.data.customers.find(c => (c.customerId||'').toUpperCase() === newId);
+
+            const report = this.data.reports.find(r => r.id === reportId);
+            if (!report) { alert('Report nahi mili'); return; }
+
+            const updatedPayments = [...(report.onlinePayments || [])];
+            if (!updatedPayments[idx]) { alert('Payment nahi mili'); return; }
+
+            // Update payment with new customer info
+            updatedPayments[idx] = {
+                ...updatedPayments[idx],
+                customerId: newId,
+                customerName: customer?.name || updatedPayments[idx].customerName || '',
+                customerPhone: customer?.phone || updatedPayments[idx].customerPhone || '',
+                detail: customer ? `${customer.name}${customer.phone?' · '+customer.phone:''}` : updatedPayments[idx].detail
+            };
+
+            try {
+                await window.db.collection('reports').doc(reportId).update({ onlinePayments: updatedPayments });
+                report.onlinePayments = updatedPayments;
+
+                // Update display without full re-render
+                const displayDiv = document.getElementById(`id-display-${reportId}-${idx}`);
+                if (displayDiv) {
+                    displayDiv.innerHTML = `<p class="text-xs text-indigo-500 font-mono">ID: ${newId}</p><button onclick="app.showEditPaymentId('${reportId}',${idx},'${newId}')" class="text-xs text-orange-500 hover:text-orange-700 ml-1" title="ID Edit karo">✏️</button>`;
+                    displayDiv.classList.remove('hidden');
+                }
+                document.getElementById(`id-edit-${reportId}-${idx}`)?.classList.add('hidden');
+                if (customer) alert(`✅ ID save! Customer: ${customer.name}`);
+                else alert(`✅ ID "${newId}" save ho gaya`);
+            } catch(e) { alert('Error: ' + e.message); }
         },
 
         // NEW: Partial receive modal
